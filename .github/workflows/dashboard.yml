@@ -1,0 +1,41 @@
+name: Rassegna Kindle
+
+# Quando si esegue
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # ogni 30 minuti (l'orario reale puo' slittare di qualche minuto)
+  workflow_dispatch:          # pulsante per avviarlo a mano
+  push:
+    branches: [ main ]        # a ogni modifica del progetto
+
+# Permesso di salvare l'immagine nel repository
+permissions:
+  contents: write
+
+jobs:
+  genera:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica il progetto
+        uses: actions/checkout@v4
+
+      - name: Prepara Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa le librerie
+        run: pip install -r requirements.txt
+
+      - name: Genera l'immagine
+        env:
+          ICS_URL: ${{ secrets.ICS_URL }}
+        run: python generate.py
+
+      - name: Salva dashboard.png nel repository
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add dashboard.png
+          git commit -m "Aggiorna rassegna" || echo "Nessuna modifica"
+          git push
