@@ -218,22 +218,26 @@ def yahoo_simbolo(isin):
     return q.get("symbol"), nome
 
 
-def yahoo_variazione(simbolo):
+def yahoo_variazioni(simbolo):
+    """Restituisce (variazione del giorno, variazione del mese) in percentuale."""
     for host in ("query1", "query2"):
         try:
             r = requests.get(
                 f"https://{host}.finance.yahoo.com/v8/finance/chart/{simbolo}",
-                params={"range": "5d", "interval": "1d"},
+                params={"range": "1mo", "interval": "1d"},
                 headers=HEADERS, timeout=15,
             )
-            meta = r.json()["chart"]["result"][0]["meta"]
-            prezzo = meta.get("regularMarketPrice")
-            prec = meta.get("chartPreviousClose") or meta.get("previousClose")
-            if prezzo and prec:
-                return (prezzo - prec) / prec * 100.0
+            res = r.json()["chart"]["result"][0]
+            chiusure = [c for c in res["indicators"]["quote"][0]["close"] if c is not None]
+            if len(chiusure) < 2:
+                continue
+            ultimo = chiusure[-1]
+            giorno = (ultimo - chiusure[-2]) / chiusure[-2] * 100.0
+            mese = (ultimo - chiusure[0]) / chiusure[0] * 100.0
+            return giorno, mese
         except Exception:
             continue
-    return None
+    return None, None
 
 
 def prendi_etf():
@@ -241,12 +245,12 @@ def prendi_etf():
     for isin, nome_breve in ETF_NOMI.items():
         try:
             simbolo, nome_yahoo = yahoo_simbolo(isin)
-            pct = yahoo_variazione(simbolo) if simbolo else None
+            giorno, mese = yahoo_variazioni(simbolo) if simbolo else (None, None)
         except Exception as e:
             print("ETF saltato", isin, e)
-            simbolo, nome_yahoo, pct = None, isin, None
+            nome_yahoo, giorno, mese = isin, None, None
         nome = nome_breve or nome_yahoo
-        righe.append((nome, pct))
+        righe.append((nome, giorno, mese))
     return righe
 
 
@@ -359,13 +363,19 @@ def disegna(meteo, notizie, calendario, etf):
     riga_divisoria(d, y)
     y += 16
 
-    # --- ETF ---
-    d.text((MARG, y), "ETF (var. giorno)", font=F_SEZ, fill=0)
+    # --- ETF: nome + variazione del giorno + variazione del mese ---
+    col_mese_r = W - MARG               # bordo destro colonna "mese"
+    col_giorno_r = W - MARG - 96        # bordo destro colonna "giorno"
+    d.text((MARG, y), "ETF", font=F_SEZ, fill=0)
+    d.text((col_giorno_r - d.textlength("giorno", font=F_MINI), y + 8), "giorno", font=F_MINI, fill=0)
+    d.text((col_mese_r - d.textlength("mese", font=F_MINI), y + 8), "mese", font=F_MINI, fill=0)
     y += 34
-    for nome, pct in etf:
-        d.text((MARG, y), accorcia(d, nome, F_PICC, W - 150), font=F_PICC, fill=0)
-        testo = "n/d" if pct is None else f"{pct:+.2f}%"
-        d.text((W - MARG - d.textlength(testo, font=F_PICC), y), testo, font=F_PICC, fill=0)
+    for nome, giorno, mese in etf:
+        d.text((MARG, y), accorcia(d, nome, F_PICC, col_giorno_r - 96 - MARG), font=F_PICC, fill=0)
+        g_txt = "n/d" if giorno is None else f"{giorno:+.2f}%"
+        m_txt = "n/d" if mese is None else f"{mese:+.2f}%"
+        d.text((col_giorno_r - d.textlength(g_txt, font=F_PICC), y), g_txt, font=F_PICC, fill=0)
+        d.text((col_mese_r - d.textlength(m_txt, font=F_PICC), y), m_txt, font=F_PICC, fill=0)
         y += 24
 
     # --- Piè di pagina ---
