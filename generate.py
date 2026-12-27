@@ -218,26 +218,36 @@ def yahoo_simbolo(isin):
     return q.get("symbol"), nome
 
 
+def _var(chiusure, indietro):
+    """Variazione % tra il valore di `indietro` posizioni fa e l'ultimo."""
+    if len(chiusure) > indietro:
+        rif = chiusure[-1 - indietro]
+        return (chiusure[-1] - rif) / rif * 100.0
+    return None
+
+
 def yahoo_variazioni(simbolo):
-    """Restituisce (variazione del giorno, variazione del mese) in percentuale."""
+    """Restituisce (giorno, mese, anno) in percentuale."""
     for host in ("query1", "query2"):
         try:
             r = requests.get(
                 f"https://{host}.finance.yahoo.com/v8/finance/chart/{simbolo}",
-                params={"range": "1mo", "interval": "1d"},
+                params={"range": "1y", "interval": "1d"},
                 headers=HEADERS, timeout=15,
             )
             res = r.json()["chart"]["result"][0]
             chiusure = [c for c in res["indicators"]["quote"][0]["close"] if c is not None]
             if len(chiusure) < 2:
                 continue
-            ultimo = chiusure[-1]
-            giorno = (ultimo - chiusure[-2]) / chiusure[-2] * 100.0
-            mese = (ultimo - chiusure[0]) / chiusure[0] * 100.0
-            return giorno, mese
+            giorno = _var(chiusure, 1)        # ieri -> oggi
+            mese = _var(chiusure, 21)         # ~21 giorni di borsa
+            # anno: primo valore disponibile della serie a 12 mesi
+            primo = chiusure[0]
+            anno = (chiusure[-1] - primo) / primo * 100.0
+            return giorno, mese, anno
         except Exception:
             continue
-    return None, None
+    return None, None, None
 
 
 def prendi_etf():
@@ -245,12 +255,12 @@ def prendi_etf():
     for isin, nome_breve in ETF_NOMI.items():
         try:
             simbolo, nome_yahoo = yahoo_simbolo(isin)
-            giorno, mese = yahoo_variazioni(simbolo) if simbolo else (None, None)
+            giorno, mese, anno = yahoo_variazioni(simbolo) if simbolo else (None, None, None)
         except Exception as e:
             print("ETF saltato", isin, e)
-            nome_yahoo, giorno, mese = isin, None, None
+            nome_yahoo, giorno, mese, anno = isin, None, None, None
         nome = nome_breve or nome_yahoo
-        righe.append((nome, giorno, mese))
+        righe.append((nome, giorno, mese, anno))
     return righe
 
 
@@ -363,19 +373,20 @@ def disegna(meteo, notizie, calendario, etf):
     riga_divisoria(d, y)
     y += 16
 
-    # --- ETF: nome + variazione del giorno + variazione del mese ---
-    col_mese_r = W - MARG               # bordo destro colonna "mese"
-    col_giorno_r = W - MARG - 96        # bordo destro colonna "giorno"
+    # --- ETF: nome + variazione giorno / mese / anno ---
+    col_anno_r = W - MARG               # bordo destro colonna "anno"
+    col_mese_r = W - MARG - 92          # bordo destro colonna "mese"
+    col_giorno_r = W - MARG - 184       # bordo destro colonna "giorno"
     d.text((MARG, y), "ETF", font=F_SEZ, fill=0)
     d.text((col_giorno_r - d.textlength("giorno", font=F_MINI), y + 8), "giorno", font=F_MINI, fill=0)
     d.text((col_mese_r - d.textlength("mese", font=F_MINI), y + 8), "mese", font=F_MINI, fill=0)
+    d.text((col_anno_r - d.textlength("anno", font=F_MINI), y + 8), "anno", font=F_MINI, fill=0)
     y += 34
-    for nome, giorno, mese in etf:
-        d.text((MARG, y), accorcia(d, nome, F_PICC, col_giorno_r - 96 - MARG), font=F_PICC, fill=0)
-        g_txt = "n/d" if giorno is None else f"{giorno:+.2f}%"
-        m_txt = "n/d" if mese is None else f"{mese:+.2f}%"
-        d.text((col_giorno_r - d.textlength(g_txt, font=F_PICC), y), g_txt, font=F_PICC, fill=0)
-        d.text((col_mese_r - d.textlength(m_txt, font=F_PICC), y), m_txt, font=F_PICC, fill=0)
+    for nome, giorno, mese, anno in etf:
+        d.text((MARG, y), accorcia(d, nome, F_PICC, col_giorno_r - 90 - MARG), font=F_PICC, fill=0)
+        for val, col_r in ((giorno, col_giorno_r), (mese, col_mese_r), (anno, col_anno_r)):
+            txt = "n/d" if val is None else f"{val:+.2f}%"
+            d.text((col_r - d.textlength(txt, font=F_PICC), y), txt, font=F_PICC, fill=0)
         y += 24
 
     # --- Piè di pagina ---
