@@ -1,0 +1,5 @@
+requests
+feedparser
+Pillow
+icalendar
+recurring-ical-events
